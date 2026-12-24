@@ -111,7 +111,31 @@ variable "tenants" {
     eval_alerts = optional(object({
       repo = optional(string, "")
     }), {})
+
+    # Vacaciones: hasta `until` (AAAA-MM-DD, el día en que la tienda vuelve) el
+    # bot de ventas contesta solo `message`, con {fecha} cambiada por ese día.
+    # Vacío = abierta. modules/vacation-config.
+    vacation = optional(object({
+      until   = optional(string, "")
+      message = optional(string, "")
+    }), {})
   }))
+
+  validation {
+    # timeadd valida el calendario: 2030-02-31 no pasa.
+    condition = alltrue([for t in values(var.tenants) :
+      t.vacation.until == "" || (can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", t.vacation.until)) && can(timeadd("${t.vacation.until}T00:00:00Z", "0h")))
+    ])
+    error_message = "tenants.*.vacation.until: vacío (tienda abierta) o el día del regreso como AAAA-MM-DD."
+  }
+
+  validation {
+    # Una sola línea y sin lo que un .env cambia por su cuenta (# $ comillas \).
+    condition = alltrue([for t in values(var.tenants) :
+      t.vacation.until == "" || (strcontains(t.vacation.message, "{fecha}") && !can(regex("[\\n\\r\\t#$\"'`\\\\]", t.vacation.message)))
+    ])
+    error_message = "tenants.*.vacation.message: obligatorio con until; una línea que nombre {fecha}, sin # $ comillas ni barras."
+  }
 
   validation {
     condition     = alltrue([for t in values(var.tenants) : t.eval_alerts.repo == "" || can(regex("^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$", t.eval_alerts.repo))])

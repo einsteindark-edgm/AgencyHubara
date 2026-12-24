@@ -154,3 +154,34 @@ async def test_flow_and_cta_history_events_are_notices_the_bot_did_not_write(iso
     invitation, thanks = _history(isolated_vault)
     assert (invitation["kind"], invitation["sender"]) == ("notice", "reviews")
     assert (thanks["kind"], thanks["sender"]) == ("notice", "aviso")
+
+
+@pytest.mark.asyncio
+async def test_a_plain_text_notice_is_sent_and_recorded_as_a_notice(isolated_vault, monkeypatch):
+    """Modo vacaciones (2026-12-24): el aviso no lo escribió el bot; el chat lo
+    muestra y el turno siguiente lo cita."""
+    from src.platform.whatsapp.activities import send_notice_to_session
+
+    mock_send = AsyncMock(return_value=OutboundResult(wa_message_id="wamid.N1", ok=True))
+    monkeypatch.setattr("src.platform.whatsapp.activities.whatsapp_client.send_text", mock_send)
+
+    result = await send_notice_to_session(SESSION, "Volvemos en enero.")
+
+    assert result.ok
+    assert mock_send.call_args.args[2] == "Volvemos en enero."
+    [event] = _history(isolated_vault)
+    assert (event["kind"], event["sender"], event["content"]) == ("notice", "aviso", "Volvemos en enero.")
+    assert event["wamid"] == "wamid.N1"
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_notice_leaves_no_trace_in_the_chat(isolated_vault, monkeypatch):
+    from src.platform.whatsapp.activities import send_notice_to_session
+
+    monkeypatch.setattr(
+        "src.platform.whatsapp.activities.whatsapp_client.send_text",
+        AsyncMock(return_value=OutboundResult(wa_message_id=None, ok=False, error="131047")),
+    )
+
+    assert not (await send_notice_to_session(SESSION, "Volvemos en enero.")).ok
+    assert list(isolated_vault.rglob("*.jsonl")) == []

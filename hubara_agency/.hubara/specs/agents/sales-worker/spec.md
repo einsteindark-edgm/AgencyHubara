@@ -2737,3 +2737,45 @@ cuenta del negocio y fecha reciente a la vista) o `parcial` (solo el monto).
 
 - GIVEN que no se puede leer el pedido o escribir la fila
 - THEN el relevo y el mensaje salen igual
+
+### Requirement: Tienda de vacaciones (2026-12-24)
+
+Mientras `VACATION_UNTIL` (el día del regreso, `tenants.<t>.vacation.until` en
+Terraform) esté en el futuro, el bot de ventas MUST NOT tomar el turno: quien
+escribe recibe `VACATION_MESSAGE` (con `{fecha}` cambiada por ese día), como
+aviso y sin LLM ni Jev, a lo sumo una vez cada 24 h por cliente. El mensaje del
+cliente MUST quedar en el chat: el texto, la transcripción de la nota de voz, y
+la foto o el PDF guardados sin leerlos. No abre episodio, no programa la
+reactivación y no cambia la ruta ni la etiqueta. El origen (anuncio, web) y la
+baja de marketing se guardan como siempre; la calificación de un pedido sigue
+su camino. El día del regreso, a las 00:00 de Bogotá, el aviso se apaga solo.
+Una fecha que no se entiende o un texto vacío no cierran la tienda.
+
+#### Scenario: Un cliente escribe con la tienda cerrada
+
+- GIVEN `VACATION_UNTIL=2027-01-25`
+- WHEN un cliente pregunta por una vela el 28 de diciembre
+- THEN recibe el aviso con «25 de enero de 2027» y su pregunta queda en el chat
+- AND el workflow de ventas no se despierta
+
+#### Scenario: Vuelve a escribir el mismo día
+
+- THEN su mensaje queda en el chat y no recibe el aviso otra vez
+
+#### Scenario: WhatsApp rechaza el aviso
+
+- THEN el próximo mensaje del cliente lo intenta de nuevo
+
+#### Scenario: La nota de voz no se pudo transcribir
+
+- THEN el chat dice que hubo una nota de voz y el cliente recibe el aviso, no «¿me lo escribes?»
+
+#### Scenario: El cliente pide la baja
+
+- WHEN escribe «NO MÁS»
+- THEN queda dado de baja y no recibe el aviso
+
+#### Scenario: Llega el día del regreso
+
+- WHEN un cliente escribe el 25 de enero de 2027 a las 00:00 de Bogotá
+- THEN lo atiende el bot de ventas, sin aviso

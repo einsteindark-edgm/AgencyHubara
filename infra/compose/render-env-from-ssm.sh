@@ -12,6 +12,7 @@
 # HUBARA_DIR (default /opt/hubara) solo lo cambian los tests
 # (hubara_agency/tests/infra/test_prod_litellm_env.py).
 set -euo pipefail
+export LC_ALL=C.UTF-8   # VACATION_MESSAGE trae tildes y emoji; con LC_ALL=C el aws CLI no los imprime
 
 HUBARA_DIR="${HUBARA_DIR:-/opt/hubara}"
 BOX_ENV="$HUBARA_DIR/box.env"

@@ -150,6 +150,10 @@ lo manda; por defecto `"aviso"`), no como mensaje del bot: el LLM no los tiene e
 su historial, así que el turno siguiente los cita (`episode_memory.unseen_notices`).
 Un «¡Gracias!» a un aviso sigue siendo un acuse (no abre conversación).
 
+`send_notice_to_session(sid, "texto")` hace lo mismo con un texto simple (el aviso
+de vacaciones, 2026-12-24). Si WhatsApp lo rechaza, `result.ok` es falso y no queda
+nada en el chat.
+
 Fuera de la ventana Meta los rechaza (131047): el caller cae a una plantilla. Las
 plantillas pueden declarar `buttons: [{type: flow, text, navigate_screen}]` en
 `catalog.yaml`; `send_template_to_session(…, flow_token=…, flow_action_data=…)`

@@ -102,6 +102,15 @@ module "eval_alerts_config" {
   config = each.value.eval_alerts
 }
 
+# ── Vacaciones: fecha de regreso y aviso del bot (git = verdad) ──────────────
+module "vacation_config" {
+  source   = "./modules/vacation-config"
+  for_each = var.tenants
+
+  tenant = each.key
+  config = each.value.vacation
+}
+
 # ── GraphAgents (subsistema separado): secretos SSM en /graphagents/ ─────────
 module "graphagents_secrets" {
   source      = "./modules/graphagents-secrets"

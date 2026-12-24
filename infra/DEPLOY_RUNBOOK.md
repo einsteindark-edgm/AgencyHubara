@@ -312,6 +312,30 @@ caja se auto-apaga sola al quedar idle (cron + permiso de apagarse a sí misma).
 
 ---
 
+## Vacaciones: cerrar y volver a abrir la tienda
+
+**Cerrar** (en `platform/tenants.auto.tfvars` del tenant: `vacation` con `until` y
+`message`, `lab.remarketing_max_touches = 0`, `reviews.mode = "off"`):
+
+1. Merge del PR y **Terraform apply** (`platform`).
+2. **Backend deploy** a mano, DESPUÉS del apply: baja la fecha y el texto al `.env`.
+3. Escribirle al bot desde un número de prueba: debe contestar el aviso.
+4. Un día después (las conversaciones vivas ya cerraron): `infra/scripts/vacation_box.sh apagar`.
+   Un Backend deploy vuelve a prender todo; si hay uno, repetir este paso.
+
+**Abrir** (antes del día del regreso: ese día el aviso se apaga solo y el bot vende,
+pero sin los servicios apagados no hay reactivación, avisos de pedido ni catálogo al día):
+
+1. PR que borra `vacation` y devuelve `remarketing_max_touches` y `reviews.mode`; merge.
+2. **Terraform apply** (`platform`) y **Backend deploy** (prende todos los servicios).
+3. `infra/scripts/vacation_box.sh estado`: todos en `running`.
+
+La caja NO se achica mientras tanto (medido 2026-12-24): api, worker de ventas y
+LiteLLM usan ~1.270 MB y el sistema ~600; en 2 GB no queda margen, y LiteLLM solo
+arranca en ~990 MB.
+
+---
+
 ## Operar (día a día, sin redeploy)
 
 **Cambiar un timing de scheduler** (PR #69):
