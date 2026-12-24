@@ -12,12 +12,12 @@ output "app_hosts" {
 }
 
 output "observability_host" {
-  description = "IP pública de la caja SigNoz (UI por túnel/admin CIDR; OTLP solo desde las apps)."
-  value = {
-    public_ip   = module.observability.public_ip
-    instance_id = module.observability.instance_id
-    otlp_grpc   = "${module.observability.private_ip}:4317"
-    otlp_http   = "${module.observability.private_ip}:4318"
+  description = "IP pública de la caja SigNoz (UI por túnel/admin CIDR; OTLP solo desde las apps). null si var.observability.enabled = false."
+  value = length(module.observability) == 0 ? null : {
+    public_ip   = module.observability[0].public_ip
+    instance_id = module.observability[0].instance_id
+    otlp_grpc   = "${module.observability[0].private_ip}:4317"
+    otlp_http   = "${module.observability[0].private_ip}:4318"
   }
 }
 

@@ -50,8 +50,10 @@ module "app" {
 
 # ── Caja de observabilidad (SigNoz, compartida) ─────────────────────────────
 # Solo acepta OTLP (:4317/:4318) desde las SGs de las cajas de app — nunca público.
+# count: apagarla (`observability.enabled = false`) borra caja, disco e IP.
 module "observability" {
   source = "./modules/observability-instance"
+  count  = var.observability.enabled ? 1 : 0
 
   region                 = var.region
   ami_id                 = local.ami_id

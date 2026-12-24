@@ -57,6 +57,7 @@ from src.platform.orchestration import (
 )
 from src.platform.state import FilesystemMetadataStore
 from src.plugins.chats.agent.sales.cart_lines import CartLine, build_cart_note, lines_from_products
+from src.plugins.chats.agent.sales.config.vacation import vacation_notice
 from src.plugins.chats.agent.sales.contracts import (
     TURN_DELIVER,
     TURN_DESCRIBE,
@@ -76,8 +77,10 @@ from src.plugins.chats.agent.sales.translate import (
 from src.platform.config import WORKSPACE_VAULT_DIR
 from src.sdk.messagingkit import (
     fresh_resume_label,
+    is_opt_out_text,
     opt_out_campaign_id,
     resolve_local_timezone,
+    send_notice_to_session,
     update_reengagement_index_entry,
 )
 from src.platform.session_history import FilesystemMessageHistoryStore
@@ -290,6 +293,10 @@ _AUDIO_NOT_BILLED = ("media_fetch_failed", "rate_limit", "provider_error")
 #: 30–150 KB, un escaneo B/N 200–500 KB y un escaneo a color de una página
 #: llega a ~8–10 MB.
 _MAX_INBOUND_DOCUMENT_BYTES = 10 * 1024 * 1024
+
+#: El aviso de vacaciones sale una vez por cliente en este lapso.
+_VACATION_NOTICE_EVERY_MS = 24 * 60 * 60 * 1000
+_UNTRANSCRIBED_VOICE_NOTE = "[nota de voz que no se pudo transcribir]"
 
 logger = structlog.get_logger()
 
@@ -686,6 +693,24 @@ class IngestInboundMessage:
                 review_reply=True,
                 write_failed=not written and not isinstance(base, _Unread),
             )
+        # --- 2-ter. Vacaciones (2026-12-24) ---
+        # Igual que la calificación: el mensaje va al chat y abre la ventana,
+        # pero no abre episodio (al volver, la reactivación lo vería como lead
+        # frío), no cambia de manos y no se le pregunta nada a Jev.
+        if vacation_notice(now_ms) is not None:
+            metadata["last_inbound_at_ms"] = window_from_ms
+            metadata["service_window_expires_at_ms"] = compute_service_window_expiry(window_from_ms)
+            written = self._safe_write_metadata(session_id, metadata, base)
+            return IngestState(
+                session_id=session_id,
+                now_ms=now_ms,
+                sent_ms=sent_ms,
+                arrival_ms=arrival_ms,
+                arrived_after_window=arrived_after_window,
+                referral_already_seen=referral_already_seen,
+                vacation=True,
+                write_failed=not written and not isinstance(base, _Unread),
+            )
         # Re-engagement (bug run 3b3fbaee): si el último episodio ya estaba
         # CERRADO, este inbound abre uno nuevo. Capturamos el episodio cerrado
         # ANTES de que `ensure_active_episode` mute `episodes[]`, para inyectar
@@ -1028,6 +1053,8 @@ class IngestInboundMessage:
                 },
                 structured_payload=effective.structured_payload,
             )
+        if state.vacation:
+            return await self._vacation_turn(request, state, metadata, base, events_before)
         cart_ref = detect_cart_ref(parsed.text)
 
         # --- 2e. Web cart hot lead: hidratación best-effort (HU web-cart) ---
@@ -1671,6 +1698,9 @@ class IngestInboundMessage:
                 (turn.structured_payload or {}).get("response_json") or {},
                 state.sent_ms,
             )
+        if state.vacation:
+            await self._send_vacation_notice(state, turn)
+            return
         await self._redrive_parked_reviews(session_id, skip=parsed.message_id)
         if turn.outcome != TURN_DELIVER:
             # Re-entrega tardía (ver 2): el mensaje ya quedó en el chat con la
@@ -1797,6 +1827,94 @@ class IngestInboundMessage:
                 or None,
             ),
         )
+
+    # =========================================================================
+    # Vacaciones
+    # =========================================================================
+
+    async def _vacation_turn(
+        self,
+        request: IngestRequest,
+        state: IngestState,
+        metadata: dict[str, Any],
+        base: dict[str, Any],
+        events_before: list[dict[str, Any]],
+    ) -> IngestTurn:
+        """El mensaje para el chat mientras la tienda está cerrada: el texto, y la
+        foto o el PDF guardados sin leerlos (la visión cuesta). La nota de voz
+        sí se transcribe: el audio no se guarda, y sin el texto el equipo no
+        sabría qué dijo el cliente."""
+        parsed = message_from_dict(request.message)
+        session_id = state.session_id
+        effective = await translate_to_effective_text(
+            parsed,
+            referral_already_seen=state.referral_already_seen,
+            cart_lines=await self._cart_lines(parsed),
+        )
+        if effective.requires_transcription:
+            return IngestTurn(outcome=TURN_TRANSCRIBE)
+        text = effective.text or ""
+        history: dict[str, Any] = {
+            **_build_reply_kwargs(parsed, metadata, events_before),
+            **_late_delivery_kwargs(state.sent_ms, state.arrival_ms, state.arrived_after_window),
+        }
+        saved: tuple[str, str] | None = None
+        if effective.image_media_id:
+            media_id, kind = effective.image_media_id, "unknown"
+            saved = await self._persist_inbound_image(session_id, media_id, effective.image_mime_type)
+            if saved:
+                history["image_url"] = saved[0]
+            caption = str((parsed.media or {}).get("caption") or "").strip()
+            if caption:
+                text += f' con el texto: "{caption}"'
+        elif effective.document_media_id:
+            from src.platform.media import KIND_PDF_DOCUMENT
+
+            media_id, kind = effective.document_media_id, KIND_PDF_DOCUMENT
+            saved = await self._persist_inbound_document(session_id, media_id, effective.document_mime_type)
+            if saved:
+                history.update(document_url=saved[0], document_filename=effective.document_filename)
+        if saved:
+            self._index_persisted_media(metadata, media_id=media_id, filename=saved[1], kind=kind)
+            self._safe_write_metadata(session_id, metadata, base)
+        if not text:
+            return IngestTurn(outcome=TURN_IGNORED)
+        if is_opt_out_text(text):
+            self._persist_opt_out_over_fresh(session_id, (parsed.context or {}).get("id"), state.now_ms)
+        return IngestTurn(
+            outcome=TURN_HISTORY_ONLY,
+            text=text,
+            history=history,
+            is_flow_reply=(effective.structured_payload or {}).get("kind") == "nfm_reply",
+            structured_payload=effective.structured_payload,
+        )
+
+    async def _send_vacation_notice(self, state: IngestState, turn: IngestTurn) -> None:
+        """El aviso de vacaciones, una vez cada 24 h por cliente (cada mensaje de
+        texto libre se paga). Se aparta el turno ANTES de enviar: dos mensajes
+        seguidos o un reintento no lo mandan dos veces. Si WhatsApp lo rechaza,
+        el turno se devuelve y el próximo mensaje lo intenta otra vez."""
+        notice = vacation_notice(state.now_ms)
+        if notice is None or state.arrived_after_window or is_opt_out_text(turn.text):
+            return
+        session_id, now_ms = state.session_id, state.now_ms
+
+        def _claim(fresh: dict[str, Any]) -> dict[str, Any] | None:
+            last = fresh.get("vacation_notice_at_ms")
+            if isinstance(last, int) and now_ms - last < _VACATION_NOTICE_EVERY_MS:
+                return None
+            fresh["vacation_notice_at_ms"] = now_ms
+            return fresh
+
+        def _release(fresh: dict[str, Any]) -> dict[str, Any] | None:
+            return fresh if fresh.pop("vacation_notice_at_ms", None) is not None else None
+
+        if self._update_best_effort(session_id, _claim, what="aviso_de_vacaciones") is None:
+            return
+        result = await send_notice_to_session(session_id, notice)
+        if not result.ok:
+            self._update_best_effort(session_id, _release, what="aviso_de_vacaciones_rechazado")
+            logger.warning("vacation_notice_rejected", session_id=session_id, error=str(result.error)[:200])
 
     # =========================================================================
     # Helpers
@@ -2844,7 +2962,7 @@ class IngestInboundMessage:
                 session=session_id,
                 error=str(e),
             )
-            return None
+            return self._untranscribed_on_vacation(request, parsed)
 
         self._charge_audio(session_id, result)
 
@@ -2903,6 +3021,9 @@ class IngestInboundMessage:
             )
 
         if not result.ok or not result.text:
+            on_vacation = self._untranscribed_on_vacation(request, parsed)
+            if on_vacation is not None:
+                return on_vacation
             # Avisar al cliente que escriba el mensaje
             try:
                 if result.error == "too_long":
@@ -2921,19 +3042,6 @@ class IngestInboundMessage:
                 pass
             return None
 
-        # Re-entry: el ingest corre otra vez con un mensaje sintético tipo
-        # text (la llegada sigue siendo la de la nota de voz).
-        synthetic = WhatsAppMessage(
-            message_id=f"{parsed.message_id}_transcribed",
-            from_number=parsed.from_number,
-            phone_number_id=parsed.phone_number_id,
-            text=result.text,
-            media=None,
-            timestamp=parsed.timestamp,
-            msg_type="text",
-            referral=parsed.referral,  # preservar atribución CTWA si vino con audio
-            context=parsed.context,
-        )
         logger.info(
             "audio_transcribed_reentry",
             session=session_id,
@@ -2941,7 +3049,33 @@ class IngestInboundMessage:
             provider=result.provider,
             cost_usd=result.cost_usd_estimate,
         )
+        return self._voice_note_reentry(request, parsed, result.text)
+
+    @staticmethod
+    def _voice_note_reentry(request: IngestRequest, parsed: WhatsAppMessage, text: str) -> IngestRequest:
+        """El ingest corre otra vez con un mensaje sintético tipo text (la
+        llegada sigue siendo la de la nota de voz)."""
+        synthetic = WhatsAppMessage(
+            message_id=f"{parsed.message_id}_transcribed",
+            from_number=parsed.from_number,
+            phone_number_id=parsed.phone_number_id,
+            text=text,
+            media=None,
+            timestamp=parsed.timestamp,
+            msg_type="text",
+            referral=parsed.referral,  # preservar atribución CTWA si vino con audio
+            context=parsed.context,
+        )
         return IngestRequest(message=asdict(synthetic), received_at_ms=request.received_at_ms)
+
+    def _untranscribed_on_vacation(
+        self, request: IngestRequest, parsed: WhatsAppMessage
+    ) -> IngestRequest | None:
+        """En vacaciones no se le pide al cliente que lo escriba (nadie le va a
+        contestar): el chat dice que hubo una nota de voz y él recibe el aviso."""
+        if vacation_notice(_now_ms()) is None:
+            return None
+        return self._voice_note_reentry(request, parsed, _UNTRANSCRIBED_VOICE_NOTE)
 
     async def photo_done(self, request: IngestRequest) -> None:
         """La foto ya entró al bot (o su lectura falló): le avisa a la sesión de

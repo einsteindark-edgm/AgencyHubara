@@ -60,8 +60,9 @@ variable "tenants" {
 
 # ── Observabilidad (caja SigNoz compartida) ─────────────────────────────────
 variable "observability" {
-  description = "Caja única de SigNoz para todos los tenants (off-critical-path, doc §3.10)."
+  description = "Caja única de SigNoz para todos los tenants (off-critical-path, doc §3.10). enabled = false no crea nada."
   type = object({
+    enabled        = optional(bool, true)
     instance_type  = optional(string, "t3.large") # ~8GB; subir a r-family si ClickHouse pide holgura
     root_volume_gb = optional(number, 60)         # disco de ClickHouse = el driver de costo
   })

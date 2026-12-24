@@ -164,6 +164,8 @@ from src.platform.whatsapp.cost import (
 from src.platform.whatsapp.activities import (
     send_cta_url_to_session as send_cta_url_to_session,
     send_flow_to_session as send_flow_to_session,
+    # Aviso automático de texto simple («estamos de vacaciones»).
+    send_notice_to_session as send_notice_to_session,
 )
 from src.platform.whatsapp.dtos import (
     InteractiveCTAUrlOutbound as InteractiveCTAUrlOutbound,

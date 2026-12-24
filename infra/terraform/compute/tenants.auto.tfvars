@@ -16,7 +16,11 @@ tenants = {
   }
 }
 
+# APAGADA (operador, 2026-12-24): llevaba detenida desde julio y su disco y su IP
+# costaban ~US$8/mes. Copia del disco: snapshot snap-04e349e17c8cb1005. Volver a
+# prenderla crea una caja NUEVA y vacía.
 observability = {
+  enabled        = false
   instance_type  = "t3.large"
   root_volume_gb = 60
 }

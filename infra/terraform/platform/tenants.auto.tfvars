@@ -95,13 +95,26 @@ tenants = {
       workflow_v2_ceiling     = "canary"
       signal_inbound_meta     = true
       prompt_turn_context     = "team"
+      # VACACIONES (operador, 2026-12-24): nadie recibe reactivación hasta el
+      # 25 de enero de 2027. Al volver: 5.
+      remarketing_max_touches = 0
+    }
+    # VACACIONES (operador, 2026-12-24): hasta el 25 de enero de 2027 el bot
+    # contesta solo este aviso y los mensajes quedan en el chat. Ese día se apaga
+    # solo; aun así, ANTES de volver: borrar este bloque, `remarketing_max_touches
+    # = 5`, `reviews.mode = "on"`, apply de platform y Backend deploy (que prende
+    # los servicios apagados con infra/scripts/vacation_box.sh).
+    vacation = {
+      until   = "2027-01-25"
+      message = "¡Hola! 🤍 Estamos de vacaciones y volvemos el {fecha}. Tu mensaje quedó guardado; escríbenos desde ese día y con gusto te atendemos."
     }
     # Reseñas tras la entrega (#428): encendido para todos de una vez
     # (decisión del operador, 2026-10-22: «corregimos en el vuelo»). Invita a
     # calificar cada pedido entregado (formulario en la ventana de 24 h; si no,
     # la plantilla desde las 20 h). Apagar = "off" + apply + Backend deploy.
+    # VACACIONES (2026-12-24): apagado hasta el 25 de enero de 2027. Al volver: "on".
     reviews = {
-      mode = "on"
+      mode = "off"
     }
     # Alertas del scorecard de ventas (Ciclo Colossus F4, 2026-11-03): los
     # issues [ALR] con la etiqueta origen:alerta van al repo PRIVADO del ciclo

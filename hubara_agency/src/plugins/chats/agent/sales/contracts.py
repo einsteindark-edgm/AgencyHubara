@@ -194,6 +194,9 @@ class IngestState:
     #: El mensaje es la respuesta del formulario de calificación (reseñas): no
     #: abre episodio ni turno del bot; va al chat y al plugin `reviews`.
     review_reply: bool = False
+    #: La tienda está de vacaciones: el mensaje va al chat y el cliente recibe
+    #: el aviso; no abre episodio ni turno del bot (`config/vacation.py`).
+    vacation: bool = False
 
 
 @dataclass(frozen=True)

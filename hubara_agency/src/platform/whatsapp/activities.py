@@ -612,6 +612,18 @@ async def send_cta_url_to_session(
     return result
 
 
+async def send_notice_to_session(
+    session_id: str, text: str, *, sender: str = NOTICE_SENDER
+) -> OutboundResult:
+    """Un aviso automático de texto simple (dentro de la ventana), p. ej. «estamos
+    de vacaciones». No lo escribió el bot: el historial lo marca como aviso."""
+    phone_number_id, to = _interactive_destination(session_id)
+    result = await whatsapp_client.send_text(phone_number_id, to, text)
+    if result.ok:
+        _record_interactive(session_id, result, text, None, sender=sender, kind="text")
+    return result
+
+
 def _interactive_destination(session_id: str) -> tuple[str, str]:
     phone_number_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID") or ""
     metadata = _read_metadata(session_id)
@@ -628,11 +640,12 @@ def _record_interactive(
     image_url: str | None,
     *,
     sender: str = NOTICE_SENDER,
+    kind: str = "interactive",
 ) -> None:
     log_entry = OutboundLogEntry(
         sent_at_ms=_now_ms(),
         wa_message_id=result.wa_message_id or "",
-        kind="interactive",
+        kind=kind,
         template_name=None,
         pricing=None,
         cost_usd_micros=None,
