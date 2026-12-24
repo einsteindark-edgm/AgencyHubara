@@ -127,10 +127,12 @@ REVIEWED_UPSTREAM_IDS: dict[str, UpstreamReview] = {
         reviewed_on=dt.date(2026, 9, 30), source=_LIFECYCLE_GOOGLE
     ),
     "gemini/gemini-3.1-pro-preview": UpstreamReview(
-        reviewed_on=dt.date(2026, 9, 18),
+        # Tabla mirada 2026-12-24: sin fecha de apagado y sin un Pro estable que
+        # lo reemplace.
+        reviewed_on=dt.date(2026, 12, 24),
         source=_LIFECYCLE_GOOGLE,
         allowed_aliases=frozenset({"gemini-pro-judge"}),
-        review_by=dt.date(2026, 12, 18),
+        review_by=dt.date(2027, 4, 15),
         reason=(
             "juez de los evals (golden del CI + scorecard online); preview a "
             "propósito — no atiende clientes — y sin fecha de apagado publicada"
